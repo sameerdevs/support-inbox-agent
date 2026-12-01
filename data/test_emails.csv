@@ -1,0 +1,31 @@
+text,category,urgency
+"Hello, I ordered a jacket (PP-204518) and the app still shows 'label created'. Has it actually been shipped yet?",tracking_status,normal
+"Quick question - any idea when PP-771203 will turn up? Tracking page is blank.",tracking_status,normal
+"Good afternoon. My shipment PP-339120 left Leipzig four days ago and I can't see where it is now.",tracking_status,normal
+"URGENT: PP-118842 contains my insulin and it was due yesterday. Where is it??",tracking_status,high
+"Hi, the parcel PP-650077 has been sitting at the distribution centre since Monday. Is something wrong?",tracking_status,normal
+"The glass vase in PP-482911 came in pieces. The outer carton was dented on one corner.",delivery_problem,normal
+"Your app says PP-905532 was handed to me at 14:02 but I was at home and nobody rang.",delivery_problem,normal
+"Hello, I'm moving next week, could PP-310288 be sent to my new flat instead?",delivery_problem,normal
+"The neighbour got my package PP-562100 by mistake and is on holiday now.",delivery_problem,normal
+"Two of the three items from PP-700451 were not in the box. Please send the rest asap, it's for a wedding on Saturday.",delivery_problem,high
+"Customs in Zurich sent me a letter about PP-128834. They want proof of the item value.",customs_documents,normal
+"What tariff number should I put on the declaration for handmade ceramics going to Canada?",customs_documents,normal
+"I received a tax bill of 38 euros for PP-441209. I thought duties were already paid by the seller?",customs_documents,normal
+"For sending business documents to London after Brexit, do I still need an invoice?",customs_documents,normal
+"PP-990312 has been blocked at the border for a week because of missing papers. Which papers?",customs_documents,normal
+"The shoes from PP-276654 don't fit. How can I send them back to the shop?",returns_refunds,normal
+"I posted my return for PP-813390 on the 2nd and the money hasn't come back to my card.",returns_refunds,normal
+"Can I get a refund of the express fee? PP-150043 came three days late.",returns_refunds,normal
+"Where can I download a prepaid return label?",returns_refunds,normal
+"Please cancel my order PP-664120, I don't need it anymore and want the money back.",returns_refunds,normal
+"Am I allowed to post a power bank to my brother in Spain?",shipping_rules,normal
+"Hi, can nail polish be shipped by air freight?",shipping_rules,normal
+"What's the heaviest parcel I can send domestically?",shipping_rules,normal
+"I want to sell e-bike batteries online. What are the rules for shipping them?",shipping_rules,normal
+"Does a phone with a built-in battery count as dangerous goods?",shipping_rules,normal
+"I have called four times about PP-388012 and every agent tells me something different. This is ridiculous.",complaint,normal
+"Your driver damaged my gate and drove off. I expect compensation immediately or I'm going to my lawyer.",complaint,high
+"Honestly the worst experience I've ever had. PP-219904 is two weeks late and no one replies.",complaint,normal
+"I'm done with your company. Lost parcel, rude hotline, zero help. Escalate this NOW.",complaint,high
+"Nobody has answered my last three emails about PP-506631. Do you even read them?",complaint,normal
