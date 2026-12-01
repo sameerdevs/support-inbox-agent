@@ -19,6 +19,8 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # workflow reads SUPPORT_API_URL via $env
       N8N_DIAGNOSTICS_ENABLED: "false"
       N8N_SECURE_COOKIE: "false"
+      # Resume URLs for paused (human review) executions must be reachable from support-api.
+      WEBHOOK_URL: http://n8n:5678/
       SUPPORT_API_URL: http://support-api:8000
       SUPPORT_API_PUBLIC_URL: http://localhost:8000
     volumes:
