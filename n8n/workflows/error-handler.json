@@ -1,0 +1,35 @@
+{
+  "id": "SupportInboxErrs",
+  "name": "Support Inbox Agent - error handler",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "1e2f3a4b-0001-4c1e-9a10-000000000101",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "1e2f3a4b-0002-4c1e-9a10-000000000102",
+      "name": "Raise alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/alerts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'alert', payload: { workflow: $json.workflow.name, execution_id: $json.execution.id, failed_node: $json.execution.lastNodeExecuted, error: $json.execution.error.message, url: $json.execution.url } }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": { "main": [[{ "node": "Raise alert", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {}
+}

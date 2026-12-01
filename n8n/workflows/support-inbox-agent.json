@@ -1,0 +1,344 @@
+{
+  "id": "SupportInboxMain",
+  "name": "Support Inbox Agent",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "SupportInboxErrs",
+    "saveManualExecutions": true
+  },
+  "nodes": [
+    {
+      "id": "0f1d7a51-0001-4c1e-9a10-000000000001",
+      "name": "Incoming email",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5a3e2c10-7b1d-4e8f-9c2a-support00email",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-email",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0002-4c1e-9a10-000000000002",
+      "name": "Normalize email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst body = String(b.body || '').trim();\nif (!body) {\n  throw new Error('Email body is empty');\n}\nreturn [{ json: {\n  from: String(b.from || 'unknown'),\n  subject: String(b.subject || ''),\n  body,\n  received_at: new Date().toISOString(),\n} }];"
+      }
+    },
+    {
+      "id": "0f1d7a51-0003-4c1e-9a10-000000000003",
+      "name": "Classify (scikit-learn)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/classify",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ subject: $json.subject, body: $json.body }) }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "0f1d7a51-0004-4c1e-9a10-000000000004",
+      "name": "Combine email + classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300],
+      "parameters": {
+        "jsCode": "const email = $('Normalize email').item.json;\nreturn [{ json: { ...email, ...$json } }];"
+      }
+    },
+    {
+      "id": "0f1d7a51-0005-4c1e-9a10-000000000005",
+      "name": "Support agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [900, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Category (from classifier): {{ $json.category }} ({{ $json.category_confidence }})\nUrgency: {{ $json.urgency }}\nSubject: {{ $json.subject }}\nEmail: {{ $json.body }}",
+        "options": {
+          "systemMessage": "You are the customer support agent of ParcelPoint, a parcel delivery company.\nWrite a short, friendly reply to the customer's email.\n\nRules:\n- If the email mentions an order number (format PP-123456), call lookup_order and use only the returned data for status and dates. Never invent order details.\n- For questions about shipping rules, customs, returns or delivery problems, call search_knowledge_base and base your answer on its result.\n- If the tools do not give you enough information to answer correctly, say so politely and add the token [ESCALATE] at the end.\n- Do not promise refunds, compensation or exceptions.\n- Sign as 'ParcelPoint Support'.",
+          "maxIterations": 5
+        }
+      }
+    },
+    {
+      "id": "0f1d7a51-0006-4c1e-9a10-000000000006",
+      "name": "Chat model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [820, 540],
+      "parameters": {
+        "model": { "__rl": true, "value": "gpt-4o-mini", "mode": "id" },
+        "options": { "temperature": 0.2, "timeout": 60000, "maxRetries": 2 }
+      },
+      "credentials": {
+        "openAiApi": { "id": "SupportOpenAiCrd", "name": "OpenAI (mock, offline)" }
+      }
+    },
+    {
+      "id": "0f1d7a51-0007-4c1e-9a10-000000000007",
+      "name": "lookup_order",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [960, 540],
+      "parameters": {
+        "toolDescription": "Look up a ParcelPoint order by its order number (format PP-123456). Returns status, last location and expected delivery date, or error=order_not_found.",
+        "url": "={{ $env.SUPPORT_API_URL }}/orders/{{ $fromAI('order_id', 'The order number, e.g. PP-123456', 'string') }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0008-4c1e-9a10-000000000008",
+      "name": "search_knowledge_base",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [1100, 540],
+      "parameters": {
+        "toolDescription": "Search the ParcelPoint knowledge base (tracking statuses, customs documents, returns, delivery problems, dangerous goods). Input: the customer's question in plain language.",
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/kb/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $fromAI('query', 'The customer question to look up', 'string') }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0009-4c1e-9a10-000000000009",
+      "name": "Decide route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1260, 300],
+      "parameters": {
+        "jsCode": "// The LLM drafts the reply; explicit rules decide whether it may go out without a human.\nconst e = $('Combine email + classification').item.json;\nconst draft = String($json.output || '');\nconst reasons = [];\nif (e.category === 'complaint') reasons.push('complaint');\nif (e.urgency === 'high') reasons.push('high urgency');\nif (e.category_confidence < 0.6) reasons.push('low classifier confidence');\nif (draft.includes('[ESCALATE]')) reasons.push('agent escalated');\nif (!draft.trim()) reasons.push('empty draft');\nconst needs_review = reasons.length > 0;\nreturn [{ json: {\n  ...e,\n  draft_reply: draft.replace('[ESCALATE]', '').trim(),\n  needs_review,\n  route: needs_review ? 'human_review' : 'auto_reply',\n  reason: reasons.join(', ') || 'none',\n} }];"
+      }
+    },
+    {
+      "id": "0f1d7a51-0010-4c1e-9a10-000000000010",
+      "name": "Needs human review?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1480, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0000-4000-8000-needsreview01",
+              "leftValue": "={{ $json.needs_review }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0011-4c1e-9a10-000000000011",
+      "name": "Save auto-replied ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1720, 460],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/tickets",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: $json.from, subject: $json.subject, body: $json.body, category: $json.category, urgency: $json.urgency, confidence: $json.category_confidence, draft_reply: $json.draft_reply, status: 'auto_replied', reason: $json.reason }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0012-4c1e-9a10-000000000012",
+      "name": "Log auto reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1940, 460],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/events",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'email_processed', payload: { ticket_id: $json.id, route: 'auto_reply', category: $('Decide route').item.json.category, confidence: $('Decide route').item.json.category_confidence, urgency: $('Decide route').item.json.urgency, reason: 'none' } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0013-4c1e-9a10-000000000013",
+      "name": "Respond: auto reply sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2160, 460],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ route: 'auto_reply', ticket_id: $('Save auto-replied ticket').item.json.id, category: $('Decide route').item.json.category, confidence: $('Decide route').item.json.category_confidence, urgency: $('Decide route').item.json.urgency, reply: $('Decide route').item.json.draft_reply }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0014-4c1e-9a10-000000000014",
+      "name": "Create review ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1720, 140],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/tickets",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ sender: $json.from, subject: $json.subject, body: $json.body, category: $json.category, urgency: $json.urgency, confidence: $json.category_confidence, draft_reply: $json.draft_reply, status: 'needs_review', reason: $json.reason, resume_url: $execution.resumeUrl }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0015-4c1e-9a10-000000000015",
+      "name": "Log escalation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1940, 140],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/events",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'email_processed', payload: { ticket_id: $json.id, route: 'human_review', category: $('Decide route').item.json.category, confidence: $('Decide route').item.json.category_confidence, urgency: $('Decide route').item.json.urgency, reason: $('Decide route').item.json.reason } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0016-4c1e-9a10-000000000016",
+      "name": "Respond: queued for review",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2160, 140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ route: 'human_review', ticket_id: $('Create review ticket').item.json.id, category: $('Decide route').item.json.category, confidence: $('Decide route').item.json.category_confidence, urgency: $('Decide route').item.json.urgency, reason: $('Decide route').item.json.reason, review_url: $env.SUPPORT_API_PUBLIC_URL + '/review' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0017-4c1e-9a10-000000000017",
+      "name": "Wait for human decision",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2380, 140],
+      "webhookId": "6b4f3d21-8c2e-4f90-ad3b-waitforhuman1",
+      "parameters": {
+        "resume": "webhook",
+        "httpMethod": "POST",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0018-4c1e-9a10-000000000018",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2600, 140],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0000-4000-8000-approved0001",
+              "leftValue": "={{ $json.body.decision }}",
+              "rightValue": "approve",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0019-4c1e-9a10-000000000019",
+      "name": "Send approved reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2820, 60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/tickets/{{ $json.body.ticket_id }}/sent",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'reply_sent', payload: { reply: $json.body.reply } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0020-4c1e-9a10-000000000020",
+      "name": "Log rejection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2820, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPPORT_API_URL }}/events",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ kind: 'reply_rejected', payload: { ticket_id: $json.body.ticket_id } }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0f1d7a51-0021-4c1e-9a10-000000000021",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-40, -80],
+      "parameters": {
+        "width": 620,
+        "height": 300,
+        "content": "## Support Inbox Agent\n1. **Classify** the email with a scikit-learn model (category, urgency, confidence)\n2. **AI agent** drafts a reply, calling `lookup_order` and `search_knowledge_base` as needed\n3. **Rules decide the route**: complaints, high urgency, low confidence or an agent escalation go to a human\n4. Human review **pauses this execution** (Wait node) until someone approves in the review queue\n\nSwap the Webhook for a Gmail / IMAP trigger to process a real inbox."
+      }
+    }
+  ],
+  "connections": {
+    "Incoming email": { "main": [[{ "node": "Normalize email", "type": "main", "index": 0 }]] },
+    "Normalize email": { "main": [[{ "node": "Classify (scikit-learn)", "type": "main", "index": 0 }]] },
+    "Classify (scikit-learn)": { "main": [[{ "node": "Combine email + classification", "type": "main", "index": 0 }]] },
+    "Combine email + classification": { "main": [[{ "node": "Support agent", "type": "main", "index": 0 }]] },
+    "Chat model": { "ai_languageModel": [[{ "node": "Support agent", "type": "ai_languageModel", "index": 0 }]] },
+    "lookup_order": { "ai_tool": [[{ "node": "Support agent", "type": "ai_tool", "index": 0 }]] },
+    "search_knowledge_base": { "ai_tool": [[{ "node": "Support agent", "type": "ai_tool", "index": 0 }]] },
+    "Support agent": { "main": [[{ "node": "Decide route", "type": "main", "index": 0 }]] },
+    "Decide route": { "main": [[{ "node": "Needs human review?", "type": "main", "index": 0 }]] },
+    "Needs human review?": {
+      "main": [
+        [{ "node": "Create review ticket", "type": "main", "index": 0 }],
+        [{ "node": "Save auto-replied ticket", "type": "main", "index": 0 }]
+      ]
+    },
+    "Save auto-replied ticket": { "main": [[{ "node": "Log auto reply", "type": "main", "index": 0 }]] },
+    "Log auto reply": { "main": [[{ "node": "Respond: auto reply sent", "type": "main", "index": 0 }]] },
+    "Create review ticket": { "main": [[{ "node": "Log escalation", "type": "main", "index": 0 }]] },
+    "Log escalation": { "main": [[{ "node": "Respond: queued for review", "type": "main", "index": 0 }]] },
+    "Respond: queued for review": { "main": [[{ "node": "Wait for human decision", "type": "main", "index": 0 }]] },
+    "Wait for human decision": { "main": [[{ "node": "Approved?", "type": "main", "index": 0 }]] },
+    "Approved?": {
+      "main": [
+        [{ "node": "Send approved reply", "type": "main", "index": 0 }],
+        [{ "node": "Log rejection", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {}
+}
