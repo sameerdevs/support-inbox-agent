@@ -1,0 +1,37 @@
+# Full stack: n8n + tools API + rag-ops-service. Runs offline with the mock model.
+#   docker compose up --build      then open http://localhost:5678 (n8n) and :8000/review
+services:
+  rag:
+    build: https://github.com/sameerdevs/rag-ops-service.git#main
+    expose: ["8000"]
+
+  support-api:
+    build: .
+    environment:
+      RAG_SERVICE_URL: http://rag:8000
+    ports: ["8000:8000"]
+    depends_on: [rag]
+
+  n8n:
+    image: n8nio/n8n:2.49.9
+    ports: ["5678:5678"]
+    environment:
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"   # workflow reads SUPPORT_API_URL via $env
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      SUPPORT_API_URL: http://support-api:8000
+      SUPPORT_API_PUBLIC_URL: http://localhost:8000
+    volumes:
+      - ./n8n:/import:ro
+      - n8n_data:/home/node/.n8n
+    # Import the mock credential and both workflows, publish them, then start n8n.
+    entrypoint: >
+      /bin/sh -c "n8n import:credentials --input=/import/credentials.docker.json &&
+      n8n import:workflow --separate --input=/import/workflows &&
+      n8n publish:workflow --id=SupportInboxMain &&
+      n8n publish:workflow --id=SupportInboxErrs &&
+      exec n8n start"
+    depends_on: [support-api]
+
+volumes:
+  n8n_data:
